@@ -349,7 +349,72 @@ final class CompanionModel: ObservableObject {
               !saved.isEmpty else {
             return
         }
-        messages = saved
+        messages = Self.collapsePageTurnNotices(in: saved)
+    }
+
+    private static let pageTurnNoticeLabel = "page_turn"
+    private static let singlePageTurnText = "已翻到新的一页 · 已记住上一页"
+
+    private static func pageTurnText(for count: Int) -> String {
+        count <= 1 ? singlePageTurnText : "已连续翻过 \(count) 页 · 已记住前文"
+    }
+
+    private static func pageTurnCount(of message: ChatMessage) -> Int? {
+        guard message.role == .notice else { return nil }
+        if message.text == singlePageTurnText {
+            return 1
+        }
+        let multiPrefix = "已连续翻过 "
+        if message.text.hasPrefix(multiPrefix),
+           let suffixRange = message.text.range(of: " 页") {
+            let start = message.text.index(message.text.startIndex, offsetBy: multiPrefix.count)
+            if start < suffixRange.lowerBound {
+                let numberPart = message.text[start..<suffixRange.lowerBound]
+                    .trimmingCharacters(in: .whitespaces)
+                if let parsed = Int(numberPart), parsed > 0 {
+                    return parsed
+                }
+            }
+        }
+        if message.label == pageTurnNoticeLabel {
+            return 1
+        }
+        return nil
+    }
+
+    private static func collapsePageTurnNotices(in input: [ChatMessage]) -> [ChatMessage] {
+        var result: [ChatMessage] = []
+        for message in input {
+            if let incomingCount = pageTurnCount(of: message),
+               let last = result.last,
+               let prevCount = pageTurnCount(of: last) {
+                let mergedCount = prevCount + incomingCount
+                result[result.count - 1].text = pageTurnText(for: mergedCount)
+                result[result.count - 1].label = pageTurnNoticeLabel
+                result[result.count - 1].createdAt = message.createdAt
+            } else {
+                result.append(message)
+            }
+        }
+        return result
+    }
+
+    private func recordPageTurnNotice() {
+        guard hasExportableMessages else { return }
+        if let last = messages.last, let prevCount = Self.pageTurnCount(of: last) {
+            let nextCount = prevCount + 1
+            messages[messages.count - 1].text = Self.pageTurnText(for: nextCount)
+            messages[messages.count - 1].label = Self.pageTurnNoticeLabel
+            messages[messages.count - 1].createdAt = Date()
+        } else {
+            messages.append(
+                ChatMessage(
+                    role: .notice,
+                    text: Self.pageTurnText(for: 1),
+                    label: Self.pageTurnNoticeLabel
+                )
+            )
+        }
     }
 
     private func handle(_ newSnapshot: KindleSnapshot) {
@@ -361,9 +426,7 @@ final class CompanionModel: ObservableObject {
         if pageChanged {
             cancelStreaming()
             remember(lastPageText)
-            if !messages.isEmpty {
-                messages.append(ChatMessage(role: .notice, text: "已翻到新的一页 · 已记住上一页"))
-            }
+            recordPageTurnNotice()
         }
 
         snapshot = newSnapshot
