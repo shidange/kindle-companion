@@ -250,6 +250,12 @@ struct CompanionView: View {
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
                     .lineLimit(1...4)
+                    .onChange(of: model.draft) { _, newValue in
+                        let cleaned = CompanionModel.stripKindleCitation(newValue)
+                        if cleaned != newValue {
+                            model.draft = cleaned
+                        }
+                    }
                     .onSubmit {
                         if !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             model.send()

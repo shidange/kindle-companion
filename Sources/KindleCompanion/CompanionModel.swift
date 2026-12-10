@@ -90,7 +90,8 @@ final class CompanionModel: ObservableObject {
     }
 
     func send() {
-        let question = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let question = Self.stripKindleCitation(draft)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty else { return }
         guard ensureReady() else { return }
 
@@ -103,6 +104,61 @@ final class CompanionModel: ObservableObject {
         messages.append(ChatMessage(role: .user, text: displayLabel, pageSnippet: snippet))
         saveHistory()
         stream(page: snapshot.text, task: effectiveTask)
+    }
+
+    static func stripKindleCitation(_ raw: String) -> String {
+        guard raw.contains("\n") || raw.contains("\r") else { return raw }
+
+        let normalized = raw
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        var lines = normalized.components(separatedBy: "\n")
+
+        var lastNonEmptyIndex = lines.count - 1
+        while lastNonEmptyIndex >= 0,
+              lines[lastNonEmptyIndex].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            lastNonEmptyIndex -= 1
+        }
+        guard lastNonEmptyIndex > 0 else { return raw }
+
+        let lastLine = lines[lastNonEmptyIndex].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isKindleCitationLine(lastLine) else { return raw }
+
+        let preceding = lines[..<lastNonEmptyIndex]
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !preceding.isEmpty else { return raw }
+
+        lines.removeSubrange(lastNonEmptyIndex..<lines.count)
+        while let tail = lines.last,
+              tail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            lines.removeLast()
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func isKindleCitationLine(_ line: String) -> Bool {
+        let lower = line.lowercased()
+        let suffixes = [
+            "kindle edition.",
+            "kindle edition",
+            "kindle 版本.",
+            "kindle 版本。",
+            "kindle 版本",
+            "kindle 版.",
+            "kindle 版。",
+            "kindle 版",
+            "kindle版本.",
+            "kindle版本。",
+            "kindle版本"
+        ]
+        if suffixes.contains(where: { lower.hasSuffix($0) }) {
+            return true
+        }
+        if lower.range(of: #"\(kindle (?:locations?|位置) [^)]+\)"#, options: .regularExpression) != nil {
+            return true
+        }
+        return false
     }
 
     private static func isVocabularyQuery(_ input: String) -> Bool {
