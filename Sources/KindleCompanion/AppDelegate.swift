@@ -7,6 +7,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panel: CompanionWindowController!
     private var statusItem: NSStatusItem!
     private var workspaceObserver: NSObjectProtocol?
+    private var activeSpaceObserver: NSObjectProtocol?
+    private var resignActiveObserver: NSObjectProtocol?
     private var screenObserver: NSObjectProtocol?
     private var kindleTerminateObserver: NSObjectProtocol?
     private var kindleLaunchObserver: NSObjectProtocol?
@@ -78,6 +80,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in
                 self?.updateLauncherVisibility()
                 self?.checkKindleMinimized()
+            }
+        }
+
+        activeSpaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.checkKindleMinimized()
+                self?.updateLauncherVisibility()
+            }
+        }
+
+        resignActiveObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.updateLauncherVisibility()
             }
         }
 
@@ -188,6 +211,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.stop()
         if let workspaceObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(workspaceObserver)
+        }
+        if let activeSpaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(activeSpaceObserver)
+        }
+        if let resignActiveObserver {
+            NotificationCenter.default.removeObserver(resignActiveObserver)
         }
         if let screenObserver {
             NotificationCenter.default.removeObserver(screenObserver)
@@ -332,6 +361,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return item
     }
 
+    private var isKindleOrCompanionActive: Bool {
+        let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        return frontmost == KindlePageExtractor.bundleIdentifier
+            || frontmost == Bundle.main.bundleIdentifier
+    }
+
     private func updateLauncherVisibility() {
         if KindleWindowLocator.isMinimizedOrHidden() {
             if panel.isVisible {
@@ -341,12 +376,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             launcher.hide()
             return
         }
-
-        let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        let isKindleOrCompanionActive = (
-            frontmost == KindlePageExtractor.bundleIdentifier
-            || frontmost == Bundle.main.bundleIdentifier
-        )
 
         if !isKindleOrCompanionActive {
             if panel.isVisible {
@@ -431,7 +460,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         kindleWasHidden = false
 
         setupStatusItem()
-        if panelWasVisibleBeforeKindleHidden {
+        if !isKindleOrCompanionActive {
+            if panelWasVisibleBeforeKindleHidden {
+                panelWasVisibleBeforeDeactivate = true
+                panelWasVisibleBeforeKindleHidden = false
+            }
+            updateLauncherVisibility()
+        } else if panelWasVisibleBeforeKindleHidden {
             panelWasVisibleBeforeKindleHidden = false
             panelWasVisibleBeforeDeactivate = false
             showPanel()
@@ -630,6 +665,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func layoutWindows(force: Bool = false) {
         guard launcher.isVisible || panel.isVisible else {
+            lastKindleFrame = nil
+            return
+        }
+        if !isKindleOrCompanionActive {
+            updateLauncherVisibility()
             lastKindleFrame = nil
             return
         }

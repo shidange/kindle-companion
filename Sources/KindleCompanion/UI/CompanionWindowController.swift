@@ -79,6 +79,7 @@ final class CompanionWindowController: NSWindowController {
     func handleOutsideClick(at mouse: CGPoint, beside kindleFrame: CGRect?) {
         guard panel.isVisible, !isTuckedToEdge, let kindleFrame else { return }
         guard !panel.frame.insetBy(dx: -8, dy: -8).contains(mouse) else { return }
+        guard kindleFrame.contains(mouse) else { return }
         guard let screen = KindleWindowLocator.screen(containing: kindleFrame) ?? NSScreen.main else { return }
         let gap: CGFloat = 12
         let expandedX = screen.frame.maxX - preferredSize.width - 12
@@ -86,10 +87,6 @@ final class CompanionWindowController: NSWindowController {
         guard overlaps else { return }
 
         setTucked(true, beside: kindleFrame)
-        NSRunningApplication
-            .runningApplications(withBundleIdentifier: KindlePageExtractor.bundleIdentifier)
-            .first?
-            .activate()
     }
 
     func updateAutoTuck(beside kindleFrame: CGRect?) {
