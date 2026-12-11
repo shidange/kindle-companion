@@ -32,6 +32,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isDraggingKindleWindow = false
     private var lastDragEventTime: TimeInterval = 0
     private var dragVelocityLead: CGPoint = .zero
+    private var lastPasteboardChangeCount: Int = NSPasteboard.general.changeCount
+    private var lastFrontmostBundleID: String? = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+    private weak var stripClipboardMenuItem: NSMenuItem?
+
+    private static let autoStripClipboardKey = "autoStripKindleClipboardCitation"
+    private var autoStripClipboardEnabled: Bool {
+        get {
+            if UserDefaults.standard.object(forKey: Self.autoStripClipboardKey) == nil {
+                return true
+            }
+            return UserDefaults.standard.bool(forKey: Self.autoStripClipboardKey)
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: Self.autoStripClipboardKey)
+            stripClipboardMenuItem?.state = newValue ? .on : .off
+        }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -78,6 +95,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
+                self?.sanitizeKindlePasteboardIfNeeded()
+                self?.lastFrontmostBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
                 self?.updateLauncherVisibility()
                 self?.checkKindleMinimized()
             }
@@ -344,6 +363,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(menuItem(title: "授予辅助功能权限", action: #selector(requestPermission)))
         menu.addItem(menuItem(title: "清空阅读上下文", action: #selector(clearContext)))
+        let stripItem = menuItem(
+            title: "自动去除 Kindle 复制尾巴",
+            action: #selector(toggleAutoStripClipboard)
+        )
+        stripItem.state = autoStripClipboardEnabled ? .on : .off
+        menu.addItem(stripItem)
+        stripClipboardMenuItem = stripItem
         menu.addItem(.separator())
         menu.addItem(menuItem(title: "退出伴读", action: #selector(quit), keyEquivalent: "q"))
         item.menu = menu
@@ -420,6 +446,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func checkKindlePresence() {
+        sanitizeKindlePasteboardIfNeeded()
+        lastFrontmostBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         let running = isKindleRunning
         if !running {
             if lastKindleRunning != false || launcher.isVisible || panel.isVisible || statusItem != nil {
@@ -740,6 +768,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func requestPermission() {
         model.requestAccessibilityPermission()
+    }
+
+    private func sanitizeKindlePasteboardIfNeeded() {
+        let pasteboard = NSPasteboard.general
+        let currentChangeCount = pasteboard.changeCount
+        guard currentChangeCount != lastPasteboardChangeCount else { return }
+        lastPasteboardChangeCount = currentChangeCount
+
+        guard autoStripClipboardEnabled else { return }
+        let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        let fromKindle = frontmost == KindlePageExtractor.bundleIdentifier
+            || lastFrontmostBundleID == KindlePageExtractor.bundleIdentifier
+        guard fromKindle else { return }
+
+        guard let raw = pasteboard.string(forType: .string), !raw.isEmpty else { return }
+        let cleaned = CompanionModel.stripKindleCitation(raw)
+        guard cleaned != raw else { return }
+
+        pasteboard.clearContents()
+        pasteboard.setString(cleaned, forType: .string)
+        lastPasteboardChangeCount = pasteboard.changeCount
+    }
+
+    @objc private func toggleAutoStripClipboard() {
+        autoStripClipboardEnabled.toggle()
     }
 
     @objc private func clearContext() {
