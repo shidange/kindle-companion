@@ -347,13 +347,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = nil
     }
 
+    private static let statusItemAutosaveName = "KindleCompanionStatusItem"
+
     private func setupStatusItem() {
         guard statusItem == nil else { return }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.autosaveName = Self.statusItemAutosaveName
         if let button = item.button {
-            let image = NSImage(systemSymbolName: "book.pages", accessibilityDescription: "伴读")
-            image?.isTemplate = true
-            button.image = image
+            button.image = Self.makeStatusBarIcon()
             button.toolTip = "Kindle 伴读"
         }
 
@@ -375,6 +376,97 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.menu = menu
 
         statusItem = item
+    }
+
+    private static func makeStatusBarIcon() -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let image = NSImage(size: size, flipped: false) { _ in
+            NSColor.black.setStroke()
+            NSColor.black.setFill()
+
+            // Open book outline (left & right pages)
+            let book = NSBezierPath()
+            book.lineWidth = 1.45
+            book.lineCapStyle = .round
+            book.lineJoinStyle = .round
+
+            // Left page
+            book.move(to: NSPoint(x: 8.2, y: 3.3))
+            book.curve(
+                to: NSPoint(x: 2.0, y: 4.3),
+                controlPoint1: NSPoint(x: 6.2, y: 4.2),
+                controlPoint2: NSPoint(x: 3.8, y: 4.4)
+            )
+            book.line(to: NSPoint(x: 2.0, y: 12.1))
+            book.curve(
+                to: NSPoint(x: 8.2, y: 10.9),
+                controlPoint1: NSPoint(x: 4.0, y: 12.2),
+                controlPoint2: NSPoint(x: 6.4, y: 11.8)
+            )
+
+            // Right page
+            book.curve(
+                to: NSPoint(x: 14.4, y: 12.1),
+                controlPoint1: NSPoint(x: 10.0, y: 11.8),
+                controlPoint2: NSPoint(x: 12.4, y: 12.2)
+            )
+            book.line(to: NSPoint(x: 14.4, y: 4.3))
+            book.curve(
+                to: NSPoint(x: 8.2, y: 3.3),
+                controlPoint1: NSPoint(x: 12.6, y: 4.4),
+                controlPoint2: NSPoint(x: 10.2, y: 4.2)
+            )
+
+            // Center spine
+            book.move(to: NSPoint(x: 8.2, y: 3.3))
+            book.line(to: NSPoint(x: 8.2, y: 10.9))
+            book.stroke()
+
+            // Subtle reading line on left page
+            let line = NSBezierPath()
+            line.lineWidth = 1.15
+            line.lineCapStyle = .round
+            line.move(to: NSPoint(x: 3.9, y: 8.8))
+            line.line(to: NSPoint(x: 6.4, y: 8.5))
+            line.move(to: NSPoint(x: 3.9, y: 6.6))
+            line.line(to: NSPoint(x: 6.4, y: 6.3))
+            line.stroke()
+
+            // 4-point AI sparkle above the top-right page
+            let cx: CGFloat = 14.1
+            let cy: CGFloat = 14.3
+            let rOuter: CGFloat = 3.1
+            let rInner: CGFloat = 0.95
+            let sparkle = NSBezierPath()
+            sparkle.move(to: NSPoint(x: cx, y: cy + rOuter))
+            sparkle.curve(
+                to: NSPoint(x: cx + rOuter, y: cy),
+                controlPoint1: NSPoint(x: cx + rInner * 0.4, y: cy + rInner),
+                controlPoint2: NSPoint(x: cx + rInner, y: cy + rInner * 0.4)
+            )
+            sparkle.curve(
+                to: NSPoint(x: cx, y: cy - rOuter),
+                controlPoint1: NSPoint(x: cx + rInner, y: cy - rInner * 0.4),
+                controlPoint2: NSPoint(x: cx + rInner * 0.4, y: cy - rInner)
+            )
+            sparkle.curve(
+                to: NSPoint(x: cx - rOuter, y: cy),
+                controlPoint1: NSPoint(x: cx - rInner * 0.4, y: cy - rInner),
+                controlPoint2: NSPoint(x: cx - rInner, y: cy - rInner * 0.4)
+            )
+            sparkle.curve(
+                to: NSPoint(x: cx, y: cy + rOuter),
+                controlPoint1: NSPoint(x: cx - rInner, y: cy + rInner * 0.4),
+                controlPoint2: NSPoint(x: cx - rInner * 0.4, y: cy + rInner)
+            )
+            sparkle.close()
+            sparkle.fill()
+
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "伴读"
+        return image
     }
 
     private func menuItem(
@@ -477,7 +569,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             if launcher.isVisible { launcher.hide() }
             if panel.isVisible { panel.hide() }
-            if statusItem != nil { removeStatusItem() }
             return
         }
 

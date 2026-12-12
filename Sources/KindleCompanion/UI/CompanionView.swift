@@ -533,11 +533,7 @@ private struct MessageRow: View {
                         }
                         .padding(.top, 3)
                     } else {
-                        Text(message.text)
-                            .font(.system(size: 12.5))
-                            .lineSpacing(3)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
+                        MarkdownContentView(text: message.text)
                     }
                 }
                 .padding(.horizontal, 11)
@@ -553,6 +549,197 @@ private struct MessageRow: View {
                 )
             }
         }
+    }
+}
+
+private struct MarkdownContentView: View {
+    let text: String
+
+    private enum Block: Identifiable {
+        case heading(id: Int, level: Int, text: String)
+        case bullet(id: Int, indent: Int, text: String)
+        case numbered(id: Int, indent: Int, number: String, text: String)
+        case quote(id: Int, text: String)
+        case divider(id: Int)
+        case paragraph(id: Int, text: String)
+
+        var id: Int {
+            switch self {
+            case .heading(let id, _, _),
+                 .bullet(let id, _, _),
+                 .numbered(let id, _, _, _),
+                 .quote(let id, _),
+                 .divider(let id),
+                 .paragraph(let id, _):
+                return id
+            }
+        }
+    }
+
+    private var blocks: [Block] {
+        let normalized = text
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        let rawLines = normalized.components(separatedBy: "\n")
+        var result: [Block] = []
+        var paragraphBuffer: [String] = []
+        var nextID = 0
+
+        func flushParagraph() {
+            guard !paragraphBuffer.isEmpty else { return }
+            let joined = paragraphBuffer.joined(separator: "\n")
+            result.append(.paragraph(id: nextID, text: joined))
+            nextID += 1
+            paragraphBuffer.removeAll()
+        }
+
+        for rawLine in rawLines {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty {
+                flushParagraph()
+                continue
+            }
+
+            if trimmed == "---" || trimmed == "***" || trimmed == "___" {
+                flushParagraph()
+                result.append(.divider(id: nextID))
+                nextID += 1
+                continue
+            }
+
+            if let (level, content) = parseHeading(trimmed) {
+                flushParagraph()
+                result.append(.heading(id: nextID, level: level, text: content))
+                nextID += 1
+                continue
+            }
+
+            if trimmed.hasPrefix("> ") || trimmed == ">" {
+                flushParagraph()
+                let content = trimmed.count > 2 ? String(trimmed.dropFirst(2)) : ""
+                result.append(.quote(id: nextID, text: content))
+                nextID += 1
+                continue
+            }
+
+            let leadingSpaces = rawLine.prefix(while: { $0 == " " || $0 == "\t" }).count
+            let indent = min(leadingSpaces / 2, 3)
+
+            if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("• ") {
+                flushParagraph()
+                let content = String(trimmed.dropFirst(2))
+                result.append(.bullet(id: nextID, indent: indent, text: content))
+                nextID += 1
+                continue
+            }
+
+            if let (number, content) = parseNumberedItem(trimmed) {
+                flushParagraph()
+                result.append(.numbered(id: nextID, indent: indent, number: number, text: content))
+                nextID += 1
+                continue
+            }
+
+            paragraphBuffer.append(rawLine)
+        }
+
+        flushParagraph()
+        return result
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(blocks) { block in
+                switch block {
+                case .heading(_, let level, let content):
+                    inlineText(content)
+                        .font(.system(size: level <= 2 ? 13.5 : 13, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .padding(.top, 3)
+
+                case .bullet(_, let indent, let content):
+                    HStack(alignment: .top, spacing: 6) {
+                        Text("•")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Theme.accentText)
+                        inlineText(content)
+                            .font(.system(size: 12.5))
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.leading, CGFloat(indent) * 12)
+
+                case .numbered(_, let indent, let number, let content):
+                    HStack(alignment: .top, spacing: 5) {
+                        Text("\(number).")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.accentText)
+                            .monospacedDigit()
+                        inlineText(content)
+                            .font(.system(size: 12.5))
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.leading, CGFloat(indent) * 12)
+
+                case .quote(_, let content):
+                    HStack(alignment: .top, spacing: 8) {
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(Theme.accent.opacity(0.45))
+                            .frame(width: 2.5)
+                        inlineText(content)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, 2)
+
+                case .divider:
+                    Divider()
+                        .opacity(0.4)
+                        .padding(.vertical, 2)
+
+                case .paragraph(_, let content):
+                    inlineText(content)
+                        .font(.system(size: 12.5))
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func inlineText(_ source: String) -> Text {
+        let options = AttributedString.MarkdownParsingOptions(
+            interpretedSyntax: .inlineOnlyPreservingWhitespace
+        )
+        if let attributed = try? AttributedString(markdown: source, options: options) {
+            return Text(attributed)
+        }
+        return Text(source)
+    }
+
+    private func parseHeading(_ line: String) -> (Int, String)? {
+        let hashes = line.prefix(while: { $0 == "#" })
+        guard (1...4).contains(hashes.count) else { return nil }
+        let rest = line.dropFirst(hashes.count)
+        guard rest.first == " " else { return nil }
+        let content = rest.trimmingCharacters(in: .whitespaces)
+        guard !content.isEmpty else { return nil }
+        return (hashes.count, content)
+    }
+
+    private func parseNumberedItem(_ line: String) -> (String, String)? {
+        let digits = line.prefix(while: { $0.isNumber })
+        guard !digits.isEmpty, digits.count <= 3 else { return nil }
+        let rest = line.dropFirst(digits.count)
+        guard rest.hasPrefix(". ") else { return nil }
+        let content = String(rest.dropFirst(2))
+        guard !content.isEmpty else { return nil }
+        return (String(digits), content)
     }
 }
 

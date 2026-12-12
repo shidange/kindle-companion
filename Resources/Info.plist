@@ -8,6 +8,8 @@
     <string>伴读</string>
     <key>CFBundleExecutable</key>
     <string>KindleCompanion</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>com.kindlecompanion.app</string>
     <key>CFBundleInfoDictionaryVersion</key>
